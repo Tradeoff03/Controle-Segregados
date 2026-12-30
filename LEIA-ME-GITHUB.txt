@@ -1,0 +1,13 @@
+GRUPOSC WMS - TESTES NO GITHUB ACTIONS (SEM INSTALAR NADA NO COMPUTADOR)
+
+1. No GitHub, abra o repositorio do WMS.
+2. Em Add file > Upload files, envie firestore.rules, firebase.json, package.json e test_emulator.mjs na raiz.
+3. Para o workflow, clique Add file > Create new file, digite .github/workflows/testes-wms.yml e cole o conteudo do arquivo do pacote; commit.
+4. Abra a aba Actions > Testes WMS Firestore > Run workflow > Run workflow.
+5. Abra a execucao e leia o log do passo Executar emulador e cinco testes.
+
+IMPORTANTE: este workflow executa os emuladores em servidor temporario do GitHub, NAO no GitHub Pages e NAO no banco Firebase real. Nao usa credenciais do projeto de producao.
+O teste 5 confere a leitura do documento de auditoria, nao o desenho da tela no navegador.
+
+Os testes ainda nao foram executados pelo Copilot; o resultado depende do GitHub Actions.
+Se falhar, copie a mensagem do passo que falhou. Nao altere as regras de producao antes de homologar.

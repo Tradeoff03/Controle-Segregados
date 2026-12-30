@@ -1,0 +1,94 @@
+rules_version = '2';
+service cloud.firestore {
+ match /databases/{database}/documents {
+  function active(){return request.auth != null && get(/databases/$(database)/documents/wms_users/$(request.auth.uid)).data.ativo == true;}
+  function supervisor(){return active() && get(/databases/$(database)/documents/wms_users/$(request.auth.uid)).data.perfil == 'SUPERVISOR';}
+  function validId(id){return id.matches('[0-9]{10}');}
+  match /wms_users/{uid} {
+   
+   allow create,update,delete: if false;
+  }
+  // V41: histórico imutável, separado do estoque operacional.
+  match /wms_legacy_sap_rows/{key} {
+   allow read: if active();
+   allow create: if supervisor() && request.resource.data.sourceKey is string && request.resource.data.id is string && validId(request.resource.data.id) && request.resource.data.migrationBy == request.auth.uid && request.resource.data.migrationSource == 'V41';
+   allow update,delete: if false;
+  }
+  match /wms_legacy_scans/{key} {
+   allow read: if active();
+   allow create: if supervisor() && request.resource.data.sourceKey is string && request.resource.data.id is string && validId(request.resource.data.id) && request.resource.data.migrationBy == request.auth.uid && request.resource.data.migrationSource == 'V41';
+   allow update,delete: if false;
+  }
+  match /wms_legacy_not_registered/{key} {
+   allow read: if active();
+   allow create: if supervisor() && request.resource.data.sourceKey is string && request.resource.data.id is string && validId(request.resource.data.id) && request.resource.data.migrationBy == request.auth.uid && request.resource.data.migrationSource == 'V41';
+   allow update,delete: if false;
+  }
+  match /wms_occurrence_scans/{key} {
+   allow read: if active();
+   allow create: if active()
+    && request.resource.data.sourceKey is string
+    && request.resource.data.id is string
+    && validId(request.resource.data.id)
+    && request.resource.data.uid == request.auth.uid
+    && request.resource.data.quantidade is int
+    && request.resource.data.quantidade > 0
+    && request.resource.data.sourceKey.matches('[0-9]{10}#[0-9]+')
+    && request.resource.data.sourceKey == get(/databases/$(database)/documents/wms_legacy_sap_rows/$(key)).data.sourceKey
+    && !exists(/databases/$(database)/documents/wms_legacy_scans/$(key));
+   allow update,delete: if false;
+  }
+  match /wms_occurrence_movements/{key} {
+   allow read: if active();
+   allow create: if active() && (request.resource.data.uid == request.auth.uid || (supervisor() && request.resource.data.restauradoPor == request.auth.uid)) && request.resource.data.tipo == 'TRANSFERENCIA' && request.resource.data.sourceKey is string && request.resource.data.pallet is string && (!('restauradoPor' in request.resource.data) || (supervisor() && request.resource.data.restauradoPor == request.auth.uid));
+   allow update,delete: if false;
+  }
+  match /wms_occurrence_inventory/{key} {
+   allow read: if active();
+   allow create: if active() && (request.resource.data.uid == request.auth.uid || (supervisor() && request.resource.data.restauradoPor == request.auth.uid)) && request.resource.data.tipo == 'INVENTARIO' && request.resource.data.sourceKey is string && request.resource.data.contagem is int && request.resource.data.contagem >= 0 && (!('restauradoPor' in request.resource.data) || (supervisor() && request.resource.data.restauradoPor == request.auth.uid));
+   allow update,delete: if false;
+  }
+  match /wms_restore_staging/{key} {
+   allow read: if supervisor();
+   allow create: if supervisor() && request.resource.data.restauradoPor == request.auth.uid;
+   allow update,delete: if false;
+  }
+  match /wms_recovered_scans/{key} {
+   allow read: if active();
+   allow create: if supervisor() && request.resource.data.estado == 'QUARENTENA' && request.resource.data.recuperadoPor == request.auth.uid && request.resource.data.sourceKey is string && request.resource.data.id is string && validId(request.resource.data.id) && exists(/databases/$(database)/documents/wms_legacy_sap_rows/$(key)) && !exists(/databases/$(database)/documents/wms_legacy_scans/$(key)) && !exists(/databases/$(database)/documents/wms_occurrence_scans/$(key));
+   allow update,delete: if false;
+  }
+  match /wms_recovery_decisions/{key} {
+   allow read: if active();
+   allow create: if supervisor()
+    && request.resource.data.uid == request.auth.uid
+    && request.resource.data.origem == 'V47'
+    && request.resource.data.decisao in ['APROVADA','REJEITADA']
+    && request.resource.data.justificativa is string
+    && request.resource.data.justificativa.size() >= 8
+    && request.resource.data.sourceKey is string
+    && exists(/databases/$(database)/documents/wms_recovered_scans/$(key))
+    && exists(/databases/$(database)/documents/wms_legacy_sap_rows/$(key))
+    && (request.resource.data.decisao == 'REJEITADA' || (!exists(/databases/$(database)/documents/wms_legacy_scans/$(key)) && !exists(/databases/$(database)/documents/wms_occurrence_scans/$(key))));
+   allow update,delete: if false;
+  }
+  match /wms_stock/{id} {
+   allow read: if active();
+   allow create: if supervisor() && validId(id) && request.resource.data.id == id && request.resource.data.conferido == false;
+   allow update: if active() && validId(id) && (
+    (supervisor() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['id','material','descricao','lote','notaFiscal','pallet','rua','quantidadeSAP','atualizadoEm'])) ||
+    (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['conferido','quantidadeConferida','conferente','uidConferente','conferidoEm']) && resource.data.conferido == false && request.resource.data.conferido == true && request.resource.data.uidConferente == request.auth.uid && request.resource.data.quantidadeConferida is int && request.resource.data.quantidadeConferida > 0 && request.resource.data.quantidadeConferida <= resource.data.quantidadeSAP) ||
+    (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['pallet','rua','alteradoEm']))
+   );
+   allow delete: if false;
+  }
+  match /wms_scans/{id} {
+   allow read: if active();
+   allow create: if active() && validId(id) && request.resource.data.etiqueta == id && request.resource.data.uid == request.auth.uid && getAfter(/databases/$(database)/documents/wms_stock/$(id)).data.conferido == true && getAfter(/databases/$(database)/documents/wms_stock/$(id)).data.uidConferente == request.auth.uid;
+   allow update,delete: if false;
+  }
+  match /wms_audit/{id} {allow read: if active();allow create: if active() && request.resource.data.uid == request.auth.uid;allow update,delete: if false;}
+  match /wms_inventory/{id} {allow read: if active();allow create: if active() && request.resource.data.uid == request.auth.uid;allow update,delete: if false;}
+  match /{document=**} {allow read,write: if false;}
+ }
+}
